@@ -16,7 +16,6 @@ use Fisharebest\Webtrees\Log;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\SearchService;
 use Fisharebest\Webtrees\Validator;
-use Illuminate\Support\Collection;
 use MitalteliMiscFeatures\WebtreesCompat;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -28,6 +27,7 @@ use function array_flip;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
+use function array_values;
 use function array_merge;
 use function implode;
 use function is_string;
@@ -39,6 +39,7 @@ use function redirect;
 use function route;
 use function strcmp;
 use function strtr;
+use function usort;
 
 /**
  * Extended Advanced Search page handler.
@@ -151,7 +152,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
 
             $individuals = $this->search_service->searchIndividualsAdvanced($tree, $search_fields, $modifiers);
         } else {
-            $individuals = new Collection();
+            $individuals = WebtreesCompat::newCollection();
         }
 
         return $this->viewResponse('search-advanced-page', [
@@ -279,9 +280,22 @@ class SearchAdvancedPage implements RequestHandlerInterface
         return $clean;
     }
 
+    /**
+     * The fields that can still be added to the form, sorted by label.
+     *
+     * Plain arrays are used on purpose: Illuminate\Support\Collection does not exist in webtrees 2.3, and its
+     * replacement has a different API (array() instead of all(), no reject() / sort() with the same semantics).
+     *
+     * @param array<string,string> $fields
+     *
+     * @return array<string,string>
+     */
     private function otherFields(array $fields): array
     {
-        $default_facts = new Collection($this->otherAdvancedFields());
+        $available = array_values(array_filter(
+            $this->otherAdvancedFields(),
+            static fn (string $field): bool => !array_key_exists($field, $fields)
+        ));
 
         $comparator = static function (string $x, string $y): int {
             $ef     = Registry::elementFactory();
@@ -296,11 +310,15 @@ class SearchAdvancedPage implements RequestHandlerInterface
             return $compare ?: strcmp($x, $y);
         };
 
-        return $default_facts
-            ->reject(fn (string $field): bool => array_key_exists($field, $fields))
-            ->sort($comparator)
-            ->mapWithKeys(fn (string $fact): array => [$fact => Registry::elementFactory()->make($fact)->label()])
-            ->all();
+        usort($available, $comparator);
+
+        $other_fields = [];
+
+        foreach ($available as $fact) {
+            $other_fields[$fact] = Registry::elementFactory()->make($fact)->label();
+        }
+
+        return $other_fields;
     }
 
     private function fieldLabels(): array

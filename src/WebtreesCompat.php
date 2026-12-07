@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace MitalteliMiscFeatures;
 
+use Fisharebest\Webtrees\Services\SearchService;
 use Fisharebest\Webtrees\Webtrees;
+use ReflectionMethod;
+use Throwable;
 
 /**
  * Compatibility helper for webtrees 2.0 / 2.1 / 2.2 / 2.3+.
@@ -39,6 +42,11 @@ use Fisharebest\Webtrees\Webtrees;
  *   - The container auto-wires (also in 2.2) and has bind(); set() is still available.
  *   - fisharebest/localization is gone (the module reads its language files itself).
  *   - I18N::comparator() was replaced by I18N::compare().
+ *   - Illuminate\Support\Collection is gone: the search methods of the core return
+ *     Fisharebest\Collection\Collection, a final class with a different API (array() instead of all(), no
+ *     reject()...).  A class that overrides such a method must declare that return type (see
+ *     Services\UidSearchService) and code must not instantiate or type-hint the Illuminate class.  See
+ *     searchCollectionClass() and newCollection().
  *   - The core views that this module overrides changed (see resources/views-2.3/).
  *   - The core MarkdownFactory wraps its output in <div class="wt-markdown">; this module's factory
  *     deliberately does NOT: with the wrapper, NoteStructure (2.3) shows short notes collapsed, with a
@@ -52,6 +60,15 @@ use Fisharebest\Webtrees\Webtrees;
  */
 class WebtreesCompat
 {
+    /** Collection class of the search methods of the core in webtrees 2.0 - 2.2. */
+    public const ILLUMINATE_COLLECTION = 'Illuminate\\Support\\Collection';
+
+    /** Collection class of the search methods of the core in webtrees 2.3+. */
+    public const FISHAREBEST_COLLECTION = 'Fisharebest\\Collection\\Collection';
+
+    /** @var class-string|null */
+    private static $search_collection_class = null;
+
     /**
      * Resolve a class from the IoC container.
      *
@@ -160,5 +177,53 @@ class WebtreesCompat
         }
 
         return null;
+    }
+
+    /**
+     * Collection class that the core search methods (SearchService::searchFamilies() etc.) return.
+     *
+     * It is read from the declared return type of the core method instead of from a version number, because
+     * the 2.3 branch is still in development, and because it is exactly this type that an overriding method has
+     * to declare.  Falls back on the version number if the reflection fails.
+     *
+     * @return class-string
+     */
+    public static function searchCollectionClass(): string
+    {
+        if (self::$search_collection_class === null) {
+            $class = null;
+
+            try {
+                $type = (new ReflectionMethod(SearchService::class, 'searchFamilies'))->getReturnType();
+
+                if ($type !== null && method_exists($type, 'getName')) {
+                    $class = ltrim((string) $type->getName(), '\\');
+                }
+            } catch (Throwable $e) {
+                $class = null;
+            }
+
+            if ($class !== self::ILLUMINATE_COLLECTION && $class !== self::FISHAREBEST_COLLECTION) {
+                $class = self::isV23() ? self::FISHAREBEST_COLLECTION : self::ILLUMINATE_COLLECTION;
+            }
+
+            self::$search_collection_class = $class;
+        }
+
+        return self::$search_collection_class;
+    }
+
+    /**
+     * Create a collection of the class that this webtrees version uses.
+     *
+     * @param array<mixed> $items
+     *
+     * @return object
+     */
+    public static function newCollection(array $items = []): object
+    {
+        $class = self::searchCollectionClass();
+
+        return new $class($items);
     }
 }

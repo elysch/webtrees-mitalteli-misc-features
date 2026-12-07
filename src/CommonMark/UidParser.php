@@ -13,7 +13,6 @@ use Fisharebest\Webtrees\Auth;
 use Fisharebest\Webtrees\GedcomRecord;
 use MitalteliMiscFeatures\WebtreesCompat;
 use Fisharebest\Webtrees\Tree;
-use Illuminate\Support\Collection;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
 use League\CommonMark\Parser\InlineParserContext;
@@ -118,8 +117,13 @@ class UidParser implements InlineParserInterface
      * matching "1 UID …" or "1 _UID …" line.
      *
      * _? makes the underscore optional — covers both UID and _UID tags.
+     *
+     * $collection is any iterable: the search methods return Illuminate\Support\Collection in webtrees 2.0 - 2.2
+     * but Fisharebest\Collection\Collection in 2.3, so neither class can be named in the type declaration.
+     *
+     * @param iterable<GedcomRecord> $collection
      */
-    private function firstMatchingUidRecord(string $uid, Collection $collection): ?GedcomRecord
+    private function firstMatchingUidRecord(string $uid, iterable $collection): ?GedcomRecord
     {
         // Use the first 32 hex chars as the match prefix so that a 36-char
         // searched UID also matches a 38-char Ancestry UID stored in the DB

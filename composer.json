@@ -1,0 +1,38 @@
+{
+    "name": "elysch/webtrees-mitalteli-misc-features",
+    "description": "A webtrees custom module that adds several enhancements, packaged as a drop-in module so no core files need to be patched. 1. UID/UUID references in markdown → hyperlinks (Severe Slowdowns on Large Trees [UID / _UID Searches] webtrees lacks database indexes on UID and _UID fields). 2. Improved UID / UUID search. 3. Extended birth / death / burial place search. 4. COHABITATION marriage type",
+    "license": [
+        "GPL-3.0-or-later"
+    ],
+    "keywords": [
+        "webtrees",
+        "custom module"
+    ],
+    "type": "webtrees-module",
+    "authors": [
+        {
+            "name": "Ely Schoenfeld",
+            "homepage": "https://github.com/elysch",
+            "role": "Developer"
+        }
+    ],
+    "homepage": "https://github.com/elysch/webtrees-mitalteli-misc-features",
+    "support": {
+        "issues": "https://github.com/elysch/webtrees-mitalteli-misc-features/issues"
+    },
+    "repositories": [
+        {
+            "url": "https://github.com/elysch/webtrees-mitalteli-misc-features.git",
+            "type": "git"
+        }
+    ],
+    "require": {
+        "php": ">=7.4"
+    },
+    "conflict": {
+        "fisharebest/webtrees": "<2.1.0"
+    },
+    "config": {
+        "prepend-autoloader": false
+    }
+}

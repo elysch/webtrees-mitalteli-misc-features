@@ -134,6 +134,10 @@ If you experience any bugs or have a feature request, please
 
 ---
 
+### Exact match for place fields
+
+Every place field of the advanced search has an **Exact match only** checkbox. Unchecked (default), the search finds the place and every place inside it (searching *Mexico* finds *Panteón, Ciudad de México, México*). Checked, only events whose place is exactly the chosen one are found. Case, accents and spaces are ignored in both modes.
+
 ## Compatibility
 
 | webtrees | PHP | Status |

@@ -106,6 +106,17 @@ final class PlaceSearch
     }
 
     /**
+     * Did the user ask for an exact match of this place field?  The checkbox sends modifiers[<field>:EXACT] = 1
+     * (the modifiers are the one array that every webtrees version forwards from the form to the page).
+     *
+     * @param array<string,string> $modifiers
+     */
+    public static function isExact(string $field_name, array $modifiers): bool
+    {
+        return ($modifiers[$field_name . ':EXACT'] ?? '') === '1';
+    }
+
+    /**
      * Events that a place field searches.
      *
      * The birth place field searches BIRT only ("Default"), BIRT + CHR + BAPM ("AND") or one of those events; the
@@ -173,6 +184,7 @@ final class PlaceSearch
                 'scope'  => $parsed['scope'],
                 'events' => self::events($field_name, $modifiers[$field_name] ?? ''),
                 'target' => $target,
+                'exact'  => self::isExact($field_name, $modifiers),
             ];
         }
 
@@ -254,12 +266,18 @@ final class PlaceSearch
      *
      * @param array{mode:string,name:string,id:int} $target
      */
-    public static function placeMatches(string $fact_place_name, array $target): bool
+    public static function placeMatches(string $fact_place_name, array $target, bool $exact = false): bool
     {
         $name = self::normalise($fact_place_name);
 
         if ($name === '') {
             return false;
+        }
+
+        // "Exact match": the whole place name is the one searched, not a place inside it (id) or a name that
+        // merely contains the text (text).
+        if ($exact) {
+            return $name === $target['name'];
         }
 
         if ($target['mode'] === 'text') {
@@ -273,13 +291,13 @@ final class PlaceSearch
     }
 
     /**
-     * @param array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int}} $criterion
+     * @param array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int},exact:bool} $criterion
      */
     private static function individualMatches(Individual $individual, array $criterion): bool
     {
         if ($criterion['scope'] === 'INDI') {
             foreach ($individual->facts($criterion['events']) as $fact) {
-                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'])) {
+                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'], $criterion['exact'])) {
                     return true;
                 }
             }
@@ -289,7 +307,7 @@ final class PlaceSearch
 
         foreach ($individual->spouseFamilies() as $family) {
             foreach ($family->facts($criterion['events']) as $fact) {
-                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'])) {
+                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'], $criterion['exact'])) {
                     return true;
                 }
             }
@@ -357,7 +375,10 @@ final class PlaceSearch
     private static function placeIdsContaining(Tree $tree, string $text): array
     {
         $db   = WebtreesCompat::db();
-        $like = '%' . addcslashes($text, '\\%_') . '%';
+        // The places table has one row per level ("Ciudad de México"), so only the first level of a text such as
+        // "Ciudad de México, México" can be looked for there; placeMatches() checks the rest.
+        $first = trim(explode(',', $text)[0]);
+        $like  = '%' . addcslashes($first, '\\%_') . '%';
         $ids  = [];
 
         if (WebtreesCompat::isV23()) {

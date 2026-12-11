@@ -9,15 +9,30 @@ declare(strict_types=1);
 
 namespace MitalteliMiscFeatures;
 
+use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Services\SearchService;
+use Fisharebest\Webtrees\Services\TreeService;
+use Fisharebest\Webtrees\Tree;
 use Fisharebest\Webtrees\Webtrees;
+use Psr\Http\Message\ServerRequestInterface;
 use ReflectionMethod;
+use RuntimeException;
 use Throwable;
 
 /**
  * Compatibility helper for webtrees 2.0 / 2.1 / 2.2 / 2.3+.
  *
  * Breaking changes between versions:
+ *
+ * 2.0 (2.0.x releases; they already have Registry, the element factories and Validator, but not these)
+ *   - There is no Fisharebest\Webtrees\DB class: the database is Illuminate\Database\Capsule\Manager
+ *     (see db()).
+ *   - There is no GedcomImportService (the import functions are static, in Functions\FunctionsImport) and the
+ *     TreeService constructor takes no arguments (see treeService()).
+ *   - SearchService::searchIndividualsAdvanced() takes an ARRAY OF TREES instead of a tree, the fields of the
+ *     advanced search have other names (BIRT:PLAC, FAMS:MARR:PLAC, FAMC:HUSB:NAME:GIVN...) and the page is a
+ *     different template (see isLegacyAdvancedSearch() and resources/views-2.0/).
+ *   - Validator has no attributes() method: the tree is read with $request->getAttribute('tree').
  *
  * 2.0 → 2.1
  *   - GedcomImportService constructor gained no new required parameters.
@@ -57,6 +72,8 @@ use Throwable;
  *   WebtreesCompat::bindInstance($abs, $instance) — register an instance
  *   WebtreesCompat::isV22()                       — true on webtrees >= 2.2.0
  *   WebtreesCompat::isV23()                       — true on webtrees >= 2.3.0-dev
+ *   WebtreesCompat::isLegacyAdvancedSearch()      — true on webtrees 2.0.x
+ *   WebtreesCompat::db()                          — the database class (not the same in 2.0)
  */
 class WebtreesCompat
 {
@@ -107,6 +124,93 @@ class WebtreesCompat
         } else {
             app()->instance($abstract, $instance);
         }
+    }
+
+    /**
+     * The class that gives access to the database: Fisharebest\Webtrees\DB (webtrees 2.1+) or, in webtrees 2.0,
+     * the Illuminate capsule that webtrees 2.0 uses directly.  Both have a static table() method (2.3 has
+     * query() instead, see UidSearchServiceTrait and PlaceSearch).
+     *
+     * @return class-string
+     */
+    public static function db(): string
+    {
+        return class_exists('Fisharebest\\Webtrees\\DB') ? 'Fisharebest\\Webtrees\\DB' : 'Illuminate\\Database\\Capsule\\Manager';
+    }
+
+    /**
+     * True for webtrees 2.0.x: its SearchService::searchIndividualsAdvanced() takes an array of trees (the first
+     * parameter is called $trees), its advanced search has other field names and other templates.
+     *
+     * Read from the signature of the core method instead of from a version number.
+     */
+    public static function isLegacyAdvancedSearch(): bool
+    {
+        static $legacy = null;
+
+        if ($legacy === null) {
+            $legacy = false;
+
+            try {
+                $parameters = (new ReflectionMethod(SearchService::class, 'searchIndividualsAdvanced'))->getParameters();
+                $legacy     = isset($parameters[0]) && $parameters[0]->getName() === 'trees';
+            } catch (Throwable $e) {
+                $legacy = version_compare(Webtrees::VERSION, '2.1.0', '<');
+            }
+        }
+
+        return $legacy;
+    }
+
+    /**
+     * A TreeService (the constructor changed: no arguments in webtrees 2.0, a GedcomImportService from 2.1).
+     */
+    public static function treeService(): TreeService
+    {
+        $import_class = 'Fisharebest\\Webtrees\\Services\\GedcomImportService';
+
+        if (class_exists($import_class)) {
+            return new TreeService(new $import_class());
+        }
+
+        return new TreeService();
+    }
+
+    /**
+     * Ignore diacritics in a search text.  I18N::language()->normalize() exists since webtrees 2.1; in 2.0 the
+     * diacritics are removed here.
+     */
+    public static function normalize(string $text): string
+    {
+        $language = I18N::language();
+
+        if (method_exists($language, 'normalize')) {
+            return $language->normalize($text);
+        }
+
+        if (class_exists(\Normalizer::class)) {
+            $decomposed = \Normalizer::normalize($text, \Normalizer::FORM_KD);
+
+            if (is_string($decomposed)) {
+                return (string) preg_replace('/\p{Mn}+/u', '', $decomposed);
+            }
+        }
+
+        return $text;
+    }
+
+    /**
+     * The tree of the request (Validator::attributes() does not exist in webtrees 2.0).
+     */
+    public static function treeFromRequest(ServerRequestInterface $request): Tree
+    {
+        $tree = $request->getAttribute('tree');
+
+        if (!$tree instanceof Tree) {
+            throw new RuntimeException('No tree in the request');
+        }
+
+        return $tree;
     }
 
     /**

@@ -16,7 +16,12 @@ use Fisharebest\Webtrees\Log;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Services\SearchService;
 use Fisharebest\Webtrees\Validator;
+use MitalteliMiscFeatures\Services\PlaceSearch;
 use MitalteliMiscFeatures\WebtreesCompat;
+use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\GedcomTag;
+use ReflectionClassConstant;
+use Throwable;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -118,6 +123,9 @@ class SearchAdvancedPage implements RequestHandlerInterface
 
     private SearchService $search_service;
 
+    /** @var array<int,string> webtrees 2.0 only: the other fields of the tree being searched */
+    private $legacy_other_fields = [];
+
     public function __construct(SearchService $search_service)
     {
         $this->search_service = $search_service;
@@ -131,8 +139,13 @@ class SearchAdvancedPage implements RequestHandlerInterface
             return $this->post($request);
         }
 
-        $tree           = Validator::attributes($request)->tree();
-        $default_fields = array_fill_keys(self::DEFAULT_ADVANCED_FIELDS, '');
+        $tree = WebtreesCompat::treeFromRequest($request);
+
+        if (WebtreesCompat::isLegacyAdvancedSearch()) {
+            $this->legacy_other_fields = $this->legacyOtherFields($tree);
+        }
+
+        $default_fields = array_fill_keys($this->defaultAdvancedFields(), '');
         $fields         = $this->sanitiseFields(Validator::queryParams($request)->array('fields')) ?: $default_fields;
         $modifiers      = $this->sanitiseModifiers(Validator::queryParams($request)->array('modifiers'), $fields);
 
@@ -150,7 +163,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
                 Log::addSearchLog($message, [$tree]);
             }
 
-            $individuals = $this->search_service->searchIndividualsAdvanced($tree, $search_fields, $modifiers);
+            $individuals = WebtreesCompat::newCollection($this->searchIndividuals($tree, $search_fields, $modifiers));
         } else {
             $individuals = WebtreesCompat::newCollection();
         }
@@ -197,6 +210,80 @@ class SearchAdvancedPage implements RequestHandlerInterface
     }
 
     /**
+     * Search with the core for the fields that it can search, then apply the place fields here (see PlaceSearch for why).
+     *
+     * @param array<string,string> $search_fields
+     * @param array<string,string> $modifiers
+     *
+     * @return array<\Fisharebest\Webtrees\Individual>
+     */
+    private function searchIndividuals(Tree $tree, array $search_fields, array $modifiers): array
+    {
+        [$core_fields, $place_fields] = PlaceSearch::split($search_fields);
+
+        $individuals = null;
+
+        if ($core_fields !== []) {
+            $core_modifiers = array_intersect_key($modifiers, $core_fields);
+            $result         = $this->search_service->searchIndividualsAdvanced(
+                WebtreesCompat::isLegacyAdvancedSearch() ? [$tree] : $tree,
+                $core_fields,
+                $core_modifiers
+            );
+            $individuals    = method_exists($result, 'all') ? $result->all() : $result->array();
+            $individuals    = array_values($individuals);
+        }
+
+        return PlaceSearch::search($tree, $place_fields, $modifiers, $individuals);
+    }
+
+    /**
+     * The fields that are shown when the page is opened.  The burial place is always added after the death place.
+     *
+     * @return array<int,string>
+     */
+    private function defaultAdvancedFields(): array
+    {
+        if (!WebtreesCompat::isLegacyAdvancedSearch()) {
+            return self::DEFAULT_ADVANCED_FIELDS;
+        }
+
+        return [
+            'NAME:GIVN', 'NAME:SURN', 'BIRT:DATE', 'BIRT:PLAC', 'FAMS:MARR:DATE', 'FAMS:MARR:PLAC',
+            'DEAT:DATE', 'DEAT:PLAC', 'BURI:PLAC',
+            'FAMC:HUSB:NAME:GIVN', 'FAMC:HUSB:NAME:SURN', 'FAMC:WIFE:NAME:GIVN', 'FAMC:WIFE:NAME:SURN',
+        ];
+    }
+
+    /**
+     * webtrees 2.0 only: the "other fields" of the core page (a private constant of the core handler) plus the
+     * facts that the tree adds, as the core page does.
+     *
+     * @return array<int,string>
+     */
+    private function legacyOtherFields(Tree $tree): array
+    {
+        $fields = [];
+
+        try {
+            $core = WebtreesCompat::coreSearchAdvancedClass();
+            $fields = $core === null ? [] : (new ReflectionClassConstant($core, 'OTHER_ADVANCED_FIELDS'))->getValue();
+        } catch (Throwable $exception) {
+            $fields = [];
+        }
+
+        foreach (['INDI_FACTS_ADD', 'INDI_FACTS_UNIQUE'] as $preference) {
+            foreach (explode(',', $tree->getPreference($preference)) as $tag) {
+                if (preg_match('/^[A-Z0-9_]{1,10}$/', $tag) === 1) {
+                    $fields[] = $tag;
+                }
+            }
+        }
+
+        return array_values(array_unique($fields));
+    }
+
+    /**
      * The "other fields" of the advanced search: the ones of the core page, plus the ones of the 2.3 core page
      * when running on 2.3 (so that the 2.3 page does not lose any option because of this module).
      *
@@ -204,6 +291,10 @@ class SearchAdvancedPage implements RequestHandlerInterface
      */
     private function otherAdvancedFields(): array
     {
+        if (WebtreesCompat::isLegacyAdvancedSearch()) {
+            return $this->legacy_other_fields;
+        }
+
         if (WebtreesCompat::isV23()) {
             return array_merge(self::OTHER_ADVANCED_FIELDS, self::OTHER_ADVANCED_FIELDS_V23);
         }
@@ -218,7 +309,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
      */
     private function allAdvancedFields(): array
     {
-        return array_merge(self::DEFAULT_ADVANCED_FIELDS, $this->otherAdvancedFields());
+        return array_merge($this->defaultAdvancedFields(), $this->otherAdvancedFields());
     }
 
     /**
@@ -236,10 +327,16 @@ class SearchAdvancedPage implements RequestHandlerInterface
     private function sanitiseFields(array $fields): array
     {
         $allowed = array_flip($this->allAdvancedFields());
+        $legacy  = WebtreesCompat::isLegacyAdvancedSearch();
         $clean   = [];
 
         foreach ($fields as $name => $value) {
-            if (!is_string($value) || !array_key_exists((string) $name, $allowed)) {
+            // webtrees 2.0 lets the tree add facts to the "other fields", so there the names are checked by their
+            // shape (tags, as in GEDCOM) instead of by a list.  The same threats apply (see above).
+            $known = array_key_exists((string) $name, $allowed)
+                || ($legacy && preg_match('/^[A-Z0-9_]{1,10}(:[A-Z0-9_]{1,10}){0,3}$/', (string) $name) === 1);
+
+            if (!is_string($value) || !$known) {
                 continue;
             }
 
@@ -254,7 +351,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
 
     /**
      * Keep only short, plain modifiers (EXACT, BEGINS, OR, AND, BIRT, 5...) of the fields that are searched.
-     * Name fields always get a modifier: the core reads $modifiers[$field] without checking that it exists.
+     * Name fields (and date fields) always get a modifier: the core reads $modifiers[$field] without checking that it exists.
      *
      * @param array<mixed>         $modifiers
      * @param array<string,string> $fields
@@ -275,6 +372,11 @@ class SearchAdvancedPage implements RequestHandlerInterface
             if (preg_match('/(GIVN|SURN)$/', $name) === 1 && !array_key_exists($name, $clean)) {
                 $clean[$name] = 'EXACT';
             }
+
+            // webtrees 2.0 reads $modifiers[$field] of the date fields without checking that it exists.
+            if (preg_match('/:DATE$/', $name) === 1 && !array_key_exists($name, $clean)) {
+                $clean[$name] = '0';
+            }
         }
 
         return $clean;
@@ -292,6 +394,20 @@ class SearchAdvancedPage implements RequestHandlerInterface
      */
     private function otherFields(array $fields): array
     {
+        if (WebtreesCompat::isLegacyAdvancedSearch()) {
+            $other = [];
+
+            foreach ($this->legacy_other_fields as $tag) {
+                if (!array_key_exists($tag, $fields) && !array_key_exists($tag . ':DATE', $fields) && !array_key_exists($tag . ':PLAC', $fields)) {
+                    $other[$tag] = GedcomTag::getLabel($tag);
+                }
+            }
+
+            uasort($other, I18N::comparator());
+
+            return $other;
+        }
+
         $available = array_values(array_filter(
             $this->otherAdvancedFields(),
             static fn (string $field): bool => !array_key_exists($field, $fields)
@@ -323,12 +439,43 @@ class SearchAdvancedPage implements RequestHandlerInterface
 
     private function fieldLabels(): array
     {
+        if (WebtreesCompat::isLegacyAdvancedSearch()) {
+            return $this->legacyFieldLabels();
+        }
+
         $return = [];
         foreach (array_merge($this->otherAdvancedFields(), self::DEFAULT_ADVANCED_FIELDS) as $field) {
             $tmp            = strtr($field, ['MOTHER:' => 'INDI:', 'FATHER:' => 'INDI:']);
             $return[$field] = Registry::elementFactory()->make($tmp)->label();
         }
         return $return;
+    }
+
+    /**
+     * @return array<string,string>
+     */
+    private function legacyFieldLabels(): array
+    {
+        $labels = [
+            'FAMS:DIV:DATE'       => I18N::translate('Date of divorce'),
+            'FAMS:NOTE'           => I18N::translate('Spouse note'),
+            'FAMS:SLGS:DATE'      => I18N::translate('Date of LDS spouse sealing'),
+            'FAMS:SLGS:PLAC'      => I18N::translate('Place of LDS spouse sealing'),
+            'FAMS:MARR:DATE'      => I18N::translate('Date of marriage'),
+            'FAMS:MARR:PLAC'      => I18N::translate('Place of marriage'),
+            'FAMC:HUSB:NAME:GIVN' => I18N::translate('Given names'),
+            'FAMC:HUSB:NAME:SURN' => I18N::translate('Surname'),
+            'FAMC:WIFE:NAME:GIVN' => I18N::translate('Given names'),
+            'FAMC:WIFE:NAME:SURN' => I18N::translate('Surname'),
+        ];
+
+        foreach (array_merge($this->defaultAdvancedFields(), $this->otherAdvancedFields()) as $field) {
+            if (!array_key_exists($field, $labels)) {
+                $labels[$field] = GedcomTag::getLabel($field);
+            }
+        }
+
+        return $labels;
     }
 
     private function dateOptions(): array

@@ -1,8 +1,7 @@
 # Module for webtrees genealogy software. A Miscelaneous features module
 
 [![Latest Release](https://img.shields.io/github/release/elysch/webtrees-mitalteli-misc-features.svg)][1]
-[![webtrees major version](https://img.shields.io/badge/webtrees-v2.1.x-green)][2]
-[![webtrees major version](https://img.shields.io/badge/webtrees-v2.2.x-green)][2]
+[![webtrees major version](https://img.shields.io/badge/webtrees-v2.0.x%20to%20v2.2.x-green)][2]
 [![webtrees major version](https://img.shields.io/badge/webtrees-v2.3.x%20(dev)-yellow)][2]
 [![Downloads](https://img.shields.io/github/downloads/elysch/webtrees-mitalteli-misc-features/total.svg)]()
 [![image](https://img.shields.io/github/downloads/elysch/webtrees-mitalteli-misc-features/latest/total)][1]
@@ -139,9 +138,10 @@ If you experience any bugs or have a feature request, please
 
 | webtrees | PHP | Status |
 |----------|-----|--------|
+| 2.0.x | 7.4+ | ✅ Tested (2.0.19, 2.0.26; no #UUID links in notes) |
 | 2.1.x | 7.4+ | ✅ Tested |
 | 2.2.x | 8.3+ | ✅ Tested |
-| 2.3.x (development) | 8.3+ | ⚠️ Adapted, not yet tested on a live site |
+| 2.3.x (development) | 8.3+ | ⚠️ Version 2.3.x not released yet |
 
 ---
 

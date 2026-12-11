@@ -30,9 +30,10 @@
         "php": ">=7.4"
     },
     "conflict": {
-        "fisharebest/webtrees": "<2.1.0"
+        "fisharebest/webtrees": "<2.0.0"
     },
     "config": {
         "prepend-autoloader": false
-    }
+    },
+    "disclaimer": "This project does NOT use PHP Composer. This file is used only for convenience, to hold metadata about the project."
 }

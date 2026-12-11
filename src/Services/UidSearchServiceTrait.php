@@ -75,7 +75,7 @@ trait UidSearchServiceTrait
         $like_terms = $this->uidLikeTerms($search);
 
         $search = array_map(
-            static fn (string $x): string => I18N::language()->normalize($x),
+            static fn (string $x): string => WebtreesCompat::normalize($x),
             $search
         );
 
@@ -100,7 +100,9 @@ trait UidSearchServiceTrait
         }
 
         // webtrees 2.0 - 2.2 (Illuminate query builder and collections).
-        $query = DB::table($table);
+        // webtrees 2.0 has no Fisharebest\Webtrees\DB class: WebtreesCompat::db() gives the right one.
+        $db    = WebtreesCompat::db();
+        $query = $db::table($table);
 
         $this->call('whereTrees', $query, $file_column, $trees);
         $this->call('whereSearch', $query, $gedcom_column, $like_terms);
@@ -193,7 +195,7 @@ trait UidSearchServiceTrait
                 $gedcom
             );
 
-            $gedcom = I18N::language()->normalize($gedcom);
+            $gedcom = WebtreesCompat::normalize($gedcom);
 
             foreach ($search_terms as $search_term) {
                 if ($is_uid_search && preg_match($uid_regex, $search_term) === 1) {

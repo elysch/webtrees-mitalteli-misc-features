@@ -9,9 +9,7 @@ declare(strict_types=1);
 
 namespace MitalteliMiscFeatures;
 
-use Fisharebest\Webtrees\Services\GedcomImportService;
 use Fisharebest\Webtrees\Services\SearchService;
-use Fisharebest\Webtrees\Services\TreeService;
 use MitalteliMiscFeatures\Elements\MarriageType;
 use MitalteliMiscFeatures\Services\UidSearchService;
 use MitalteliMiscFeatures\WebtreesCompat;
@@ -30,7 +28,7 @@ use Fisharebest\Webtrees\Webtrees;
 use Fisharebest\Webtrees\FlashMessages;
 
 /**
- * Misc Features Module for webtrees 2.1 / 2.2 / 2.3
+ * Misc Features Module for webtrees 2.0 / 2.1 / 2.2 / 2.3
  */
 class MitalteliMiscFeaturesModule extends AbstractModule implements
     ModuleCustomInterface,
@@ -58,7 +56,7 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
     /** Untranslated (English) module title, WITHOUT the prefix. */
     public const REPORT_TITLE = 'Mitalteli Misc Features';
 
-    public const minimumWebtreesVersion = '2.1.0';
+    public const minimumWebtreesVersion = '2.0.0';
     public const maximumWebtreesVersion = 'undefined'; // no upper limit yet, but we should set one if we start using features that require a minimum version
 
     /**
@@ -195,22 +193,38 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
     public function boot(): void
     {
         // 1. Replace the MarkdownFactory so #UUID references become hyperlinks.
-        $markdownFactory = new MarkdownFactory();
-        WebtreesCompat::bindInstance(MarkdownFactoryInterface::class, $markdownFactory);
-        Registry::markdownFactory($markdownFactory);
+        //    (Registry and its factories exist since webtrees 2.0.16 or so: on an older 2.0.x there is nothing to replace.)
+        //    webtrees 2.0 uses CommonMark 1.x and a factory that returns the converter (the module's factory is
+        //    written for CommonMark 2.x and returns the HTML), so there the #UUID links are not available.
+        if (method_exists(Registry::class, 'markdownFactory') && !WebtreesCompat::isLegacyAdvancedSearch()) {
+            $markdownFactory = new MarkdownFactory();
+            WebtreesCompat::bindInstance(MarkdownFactoryInterface::class, $markdownFactory);
+            Registry::markdownFactory($markdownFactory);
+        }
 
         // 2. Add COHABITATION to MARR:TYPE and canonicalise RELI -> RELIGIOUS.
-        $label = I18N::translate('Marriage type');
-        Registry::elementFactory()->registerTags([
-            'FAM:MARR:TYPE'  => new MarriageType($label),
-            'INDI:MARR:TYPE' => new MarriageType($label),
-        ]);
+        if (method_exists(Registry::class, 'elementFactory') && method_exists(Registry::elementFactory(), 'registerTags')) {
+            $label = I18N::translate('Marriage type');
+            Registry::elementFactory()->registerTags([
+                'FAM:MARR:TYPE'  => new MarriageType($label),
+                'INDI:MARR:TYPE' => new MarriageType($label),
+            ]);
+        }
 
         // 3. Register our view namespace.
         //    The templates are copies of core templates with the module's changes, so every generation of
-        //    core templates needs its own copy: views/ for webtrees 2.1 / 2.2, views-2.3/ for webtrees 2.3
-        //    (new route classes, Sex enum, DataTables started by the core JavaScript...).
-        View::registerNamespace($this->name(), $this->resourcesFolder() . (WebtreesCompat::isV23() ? 'views-2.3/' : 'views/'));
+        //    core templates needs its own copy: views-2.0/ for webtrees 2.0, views/ for webtrees 2.1 / 2.2,
+        //    views-2.3/ for webtrees 2.3 (new route classes, Sex enum, DataTables started by the core
+        //    JavaScript...).
+        if (WebtreesCompat::isV23()) {
+            $views = 'views-2.3/';
+        } elseif (WebtreesCompat::isLegacyAdvancedSearch()) {
+            $views = 'views-2.0/';
+        } else {
+            $views = 'views/';
+        }
+
+        View::registerNamespace($this->name(), $this->resourcesFolder() . $views);
 
         // 4. Override core view templates.
         //    First argument MUST start with '::' (webtrees default namespace).
@@ -223,7 +237,7 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
         //    webtrees resolves route handlers via app(ClassName::class), so
         //    binding the core class to a factory that returns our subclass is
         //    sufficient — no middleware interface required.
-        $treeService = new TreeService(new GedcomImportService());
+        $treeService = WebtreesCompat::treeService();
         $coreSearchAdvanced = WebtreesCompat::coreSearchAdvancedClass();
 
         if ($coreSearchAdvanced !== null) {

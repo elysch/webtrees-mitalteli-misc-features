@@ -15,7 +15,16 @@ declare(strict_types=1);
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Place;
 use Fisharebest\Webtrees\Tree;
+use Fisharebest\Webtrees\View;
 
+?>
+
+<?php
+// A place of the list (ajax) or any text?  Without the choice of the form: a number is a place of the list.
+$is_place    = str_ends_with($field_name, ':PLAC');
+$free_text   = $place_free_text ?? true; // module setting: may a place be any text?
+$use_list    = !$free_text || (($place_ajax ?? '') !== '0' && ($field_value === '' || ctype_digit($field_value)));
+$place_dom   = 'place-' . preg_replace('/[^A-Za-z0-9]/', '-', $field_name);
 ?>
 
 <div class="row">
@@ -24,8 +33,15 @@ use Fisharebest\Webtrees\Tree;
     </label>
 
     <div class="col-sm-6 wt-page-options-value">
-        <?php if (str_ends_with($field_name, ':PLAC')) : ?>
-            <?= view('components/select-place', ['name' => 'fields[' . $field_name . ']', 'id' => 'fields-' . $field_name, 'tree' => $tree, 'place' => Place::find((int) $field_value, $tree)]) ?>
+        <?php if ($is_place) : ?>
+            <div id="<?= e($place_dom) ?>-list" class="<?= $use_list ? '' : 'd-none' ?>">
+                <?= view('components/select-place', ['name' => 'fields[' . $field_name . ']', 'id' => 'fields-' . $field_name, 'tree' => $tree, 'place' => $use_list ? Place::find((int) $field_value, $tree) : null, 'disabled' => !$use_list]) ?>
+            </div>
+            <?php if ($free_text) : ?>
+            <div id="<?= e($place_dom) ?>-text" class="<?= $use_list ? 'd-none' : '' ?>">
+                <input class="form-control form-control" type="text" id="fields-<?= e($field_name) ?>-text" name="fields[<?= e($field_name) ?>]" value="<?= e($use_list ? '' : $field_value) ?>" <?= $use_list ? 'disabled="disabled"' : '' ?>>
+            </div>
+            <?php endif ?>
         <?php elseif (str_ends_with($field_name, ':DATE')) : ?>
             <input class="form-control form-control" type="text" id="fields[<?= e($field_name) ?>]" name="fields[<?= e($field_name) ?>]" value="<?= e($field_value) ?>" data-wt-reformat-date-order="<?= e(I18N::language()->dateOrder()) ?>">
         <?php else : ?>
@@ -49,13 +65,81 @@ use Fisharebest\Webtrees\Tree;
         <?php if (preg_match('/(DEAT:PLAC)$/', $field_name) === 1) : ?>
             <?= view('components/select', ['name' => 'modifiers[' . $field_name . ']', 'id' => 'modifiers-' . $field_name, 'selected' => $modifier, 'options' => $death_place_options]) ?>
         <?php endif ?>
-        <?php if (preg_match('/:PLAC$/', $field_name) === 1) : ?>
+
+        <?php if ($is_place) : ?>
+            <?php if ($free_text) : ?>
             <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="modifiers-<?= e($field_name) ?>-EXACT" name="modifiers[<?= e($field_name) ?>:EXACT]" value="1" <?= ($exact ?? false) ? 'checked' : '' ?>>
-                <label class="form-check-label" for="modifiers-<?= e($field_name) ?>-EXACT">
-                    <?= I18N::translate('Exact match only') ?>
+                <input type="hidden" name="modifiers[<?= e($field_name) ?>:AJAX]" value="0">
+                <input class="form-check-input" type="checkbox" id="<?= e($place_dom) ?>-ajax" name="modifiers[<?= e($field_name) ?>:AJAX]" value="1" <?= $use_list ? 'checked' : '' ?>>
+                <label class="form-check-label" for="<?= e($place_dom) ?>-ajax">
+                    <?= I18N::translate('Use the list of places') ?>
                 </label>
             </div>
+            <div id="<?= e($place_dom) ?>-options" class="<?= $use_list ? 'd-none' : '' ?>">
+                <?= view('components/select', [
+                    'name'     => 'modifiers[' . $field_name . ':MATCH]',
+                    'id'       => 'modifiers-' . $field_name . '-MATCH',
+                    'selected' => ($match ?? '') !== '' ? $match : 'CONTAINS',
+                    'options'  => [
+                        'EXACT'    => I18N::translate('Exact'),
+                        'BEGINS'   => I18N::translate('Begins with'),
+                        'ENDS'     => I18N::translate('Ends with'),
+                        'CONTAINS' => I18N::translate('Contains'),
+                    ],
+                ]) ?>
+                <div class="form-check">
+                    <input type="hidden" name="modifiers[<?= e($field_name) ?>:IGN]" value="0">
+                    <input class="form-check-input" type="checkbox" id="modifiers-<?= e($field_name) ?>-IGN" name="modifiers[<?= e($field_name) ?>:IGN]" value="1" <?= ($ignore ?? true) ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="modifiers-<?= e($field_name) ?>-IGN">
+                        <?= I18N::translate('Ignore case and accents') ?>
+                    </label>
+                </div>
+            </div>
+
+            <?php View::push('javascript') ?>
+            <script>
+                (function () {
+                    var box = document.getElementById(<?= json_encode($place_dom . '-ajax') ?>);
+                    var list = document.getElementById(<?= json_encode($place_dom . '-list') ?>);
+                    var text = document.getElementById(<?= json_encode($place_dom . '-text') ?>);
+                    var options = document.getElementById(<?= json_encode($place_dom . '-options') ?>);
+
+                    if (!box || !list || !text || !options) {
+                        return;
+                    }
+
+                    function update() {
+                        var select = list.querySelector('select');
+                        var input = text.querySelector('input');
+
+                        list.classList.toggle('d-none', !box.checked);
+                        text.classList.toggle('d-none', box.checked);
+                        options.classList.toggle('d-none', box.checked);
+
+                        // A disabled field is not sent: only the visible one is searched.
+                        if (select) {
+                            if (select.tomselect) {
+                                // Tom Select keeps its own enabled / disabled state: changing the attribute of the
+                                // <select> is not enough to make the control usable again.
+                                if (box.checked) {
+                                    select.tomselect.enable();
+                                } else {
+                                    select.tomselect.disable();
+                                }
+                            }
+
+                            select.disabled = !box.checked;
+                        }
+                        if (input) {
+                            input.disabled = box.checked;
+                        }
+                    }
+
+                    box.addEventListener('change', update);
+                })();
+            </script>
+            <?php View::endpush() ?>
+            <?php endif ?>
         <?php endif ?>
     </div>
 </div>

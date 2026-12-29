@@ -1,5 +1,7 @@
 <?php
 
+use Fisharebest\Webtrees\I18N;
+
 /**
  * @var string[] $date_options
  * @var string   $field_label
@@ -7,6 +9,8 @@
  * @var string   $field_value
  * @var string   $modifier
  * @var string[] $name_options
+ * @var string   $match
+ * @var bool     $ignore
  */
 
 ?>
@@ -39,10 +43,22 @@
             <?= view('components/select', ['name' => 'modifiers[' . $field_name . ']', 'id' => 'modifiers-' . $field_name, 'selected' => $modifier, 'options' => $death_place_options]) ?>
         <?php endif ?>
         <?php if (preg_match('/:PLAC$/', $field_name) === 1) : ?>
+            <?= view('components/select', [
+                'name'     => 'modifiers[' . $field_name . ':MATCH]',
+                'id'       => 'modifiers-' . $field_name . '-MATCH',
+                'selected' => ($match ?? '') !== '' ? $match : 'CONTAINS',
+                'options'  => [
+                    'EXACT'    => I18N::translate('Exact'),
+                    'BEGINS'   => I18N::translate('Begins with'),
+                    'ENDS'     => I18N::translate('Ends with'),
+                    'CONTAINS' => I18N::translate('Contains'),
+                ],
+            ]) ?>
             <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="modifiers-<?= e($field_name) ?>-EXACT" name="modifiers[<?= e($field_name) ?>:EXACT]" value="1" <?= ($exact ?? false) ? 'checked' : '' ?>>
-                <label class="form-check-label" for="modifiers-<?= e($field_name) ?>-EXACT">
-                    <?= I18N::translate('Exact match only') ?>
+                <input type="hidden" name="modifiers[<?= e($field_name) ?>:IGN]" value="0">
+                <input class="form-check-input" type="checkbox" id="modifiers-<?= e($field_name) ?>-IGN" name="modifiers[<?= e($field_name) ?>:IGN]" value="1" <?= ($ignore ?? true) ? 'checked' : '' ?>>
+                <label class="form-check-label" for="modifiers-<?= e($field_name) ?>-IGN">
+                    <?= I18N::translate('Ignore case and accents') ?>
                 </label>
             </div>
         <?php endif ?>

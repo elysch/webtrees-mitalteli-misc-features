@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+use Fisharebest\Webtrees\I18N;
+
+/**
+ * @var array<int|string,string> $breadcrumbs
+ * @var string                   $cancel_url
+ * @var bool                     $legacy      webtrees 2.0
+ * @var array<string,bool>       $available   settings that do something in this version of webtrees
+ * @var array<string,bool>       $settings
+ * @var string                   $marriage_types
+ * @var bool                     $show_tests
+ * @var array<int,array<string,mixed>>        $tests
+ * @var array<int,array<string,mixed>>|null   $results
+ * @var string                   $title
+ */
+
+?>
+
+<?= view('components/breadcrumbs', ['links' => $breadcrumbs]) ?>
+
+<h1><?= e($title) ?></h1>
+
+<form method="post" class="form-horizontal">
+    <?= csrf_field() ?>
+
+    <div class="row mb-3 form-group">
+        <div class="col-sm-3 col-form-label wt-page-options-label">
+            <?= I18N::translate('Notes') ?>
+        </div>
+        <div class="col-sm-9 wt-page-options-value">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="line_breaks" name="line_breaks" value="1" <?= $settings['line_breaks'] ? 'checked' : '' ?> <?= $available['line_breaks'] ? '' : 'disabled' ?>>
+                <label class="form-check-label <?= $available['line_breaks'] ? '' : 'text-muted' ?>" for="line_breaks">
+                    <?= I18N::translate('Keep the line breaks of the notes') ?>
+                </label>
+            </div>
+            <p class="form-text text-muted small">
+                <?= I18N::translate('webtrees 2.0 shows a line break of a note as a space. With this option it is shown as a line break, as webtrees 2.1 and later always do.') ?>
+                <?= $available['line_breaks'] ? '' : '<br><em>' . I18N::translate('Not available in this version of webtrees.') . '</em>' ?>
+            </p>
+        </div>
+    </div>
+
+    <div class="row mb-3 form-group">
+        <div class="col-sm-3 col-form-label wt-page-options-label">
+            <?= I18N::translate('UID links') ?>
+        </div>
+        <div class="col-sm-9 wt-page-options-value">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="uid_links" name="uid_links" value="1" <?= $settings['uid_links'] ? 'checked' : '' ?>>
+                <label class="form-check-label" for="uid_links">
+                    <?= I18N::translate('Links to the records for the #UUID# references of the notes') ?>
+                </label>
+            </div>
+            <p class="form-text text-muted small">
+                <?= I18N::translate('A #UUID# or #UUID:text# in a note becomes a link to the record that has that UID. In webtrees 2.0 this also decides whether the Markdown of this module (with those links and the line breaks of the option above) replaces the Markdown of webtrees 2.0. Without it webtrees uses its own Markdown.') ?>
+            </p>
+        </div>
+    </div>
+
+    <div class="row mb-3 form-group">
+        <div class="col-sm-3 col-form-label wt-page-options-label">
+            <?= I18N::translate('Advanced search') ?>
+        </div>
+        <div class="col-sm-9 wt-page-options-value">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="advanced_search" name="advanced_search" value="1" <?= $settings['advanced_search'] ? 'checked' : '' ?>>
+                <label class="form-check-label" for="advanced_search">
+                    <?= I18N::translate('Advanced search with all the options of this module') ?>
+                </label>
+            </div>
+            <p class="form-text text-muted small">
+                <?= I18N::translate('Replaces the advanced search page with the one of this module: burial place, birth and death place across all their events, and the options to compare places. Without it the advanced search of webtrees is used.') ?>
+            </p>
+
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="free_text_places" name="free_text_places" value="1" <?= $settings['free_text_places'] ? 'checked' : '' ?> <?= $available['free_text_places'] ? '' : 'disabled' ?>>
+                <label class="form-check-label <?= $available['free_text_places'] ? '' : 'text-muted' ?>" for="free_text_places">
+                    <?= I18N::translate('Search any text in the place fields') ?>
+                </label>
+            </div>
+            <p class="form-text text-muted small">
+                <?= I18N::translate('Besides the list of places, allow typing any text in the place fields of the advanced search. Without it only the places of the list can be searched.') ?>
+                <?= $available['free_text_places'] ? '' : '<br><em>' . I18N::translate('Not available in this version of webtrees.') . '</em>' ?>
+            </p>
+        </div>
+    </div>
+
+    <div class="row mb-3 form-group">
+        <div class="col-sm-3 col-form-label wt-page-options-label">
+            <label for="marriage_types"><?= I18N::translate('More types of union') ?></label>
+        </div>
+        <div class="col-sm-9 wt-page-options-value">
+            <textarea class="form-control" id="marriage_types" name="marriage_types" rows="5" maxlength="6000" spellcheck="false"><?= e($marriage_types) ?></textarea>
+            <p class="form-text text-muted small">
+                <?= I18N::translate('Besides the types of the list (civil, common-law, cohabitation, registered partnership, religious), the types written here can be chosen for a marriage. One per line: the name, or VALUE = name. The VALUE is what is saved in the GEDCOM (MARR:TYPE); without it the name in capital letters is saved.') ?>
+            </p>
+        </div>
+    </div>
+
+    <div class="row mb-3 form-group">
+        <div class="offset-sm-3 col-sm-9">
+            <button type="submit" class="btn btn-primary">
+                <?= view('icons/save') ?>
+                <?= I18N::translate('save') ?>
+            </button>
+
+            <a href="<?= e($cancel_url) ?>" class="btn btn-secondary">
+                <?= view('icons/cancel') ?>
+                <?= I18N::translate('cancel') ?>
+            </a>
+        </div>
+    </div>
+</form>
+
+<hr>
+
+<h2><?= I18N::translate('Unit tests') ?></h2>
+
+<form method="post" class="mb-4">
+    <?= csrf_field() ?>
+
+    <?php if (!$show_tests) : ?>
+        <p class="text-muted">
+            <?= I18N::translate('The tests check the module with cases that are easy to get wrong. They only read: they change no data.') ?>
+        </p>
+        <button type="submit" class="btn btn-secondary" name="show_tests" value="1">
+            <?= I18N::translate('Show the unit tests') ?>
+        </button>
+    <?php else : ?>
+        <button type="submit" class="btn btn-primary mb-3" name="run_tests" value="all">
+            <?= I18N::translate('Run all the tests') ?>
+        </button>
+
+        <?php if ($results !== null) : ?>
+            <?php
+            $count = ['passed' => 0, 'failed' => 0, 'error' => 0, 'skipped' => 0];
+            foreach ($results as $result) {
+                $count[$result['status']]++;
+            }
+            $badge = ['passed' => 'success', 'failed' => 'danger', 'error' => 'danger', 'skipped' => 'secondary'];
+            $label = [
+                'passed'  => I18N::translate('Passed'),
+                'failed'  => I18N::translate('Failed'),
+                'error'   => I18N::translate('Error'),
+                'skipped' => I18N::translate('Skipped'),
+            ];
+            ?>
+            <div class="alert alert-<?= $count['failed'] + $count['error'] > 0 ? 'danger' : 'success' ?>">
+                <?= I18N::translate('Results') ?>:
+                <?= e($label['passed']) ?> <?= $count['passed'] ?> ·
+                <?= e($label['failed']) ?> <?= $count['failed'] ?> ·
+                <?= e($label['error']) ?> <?= $count['error'] ?> ·
+                <?= e($label['skipped']) ?> <?= $count['skipped'] ?>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered">
+                    <tbody>
+                        <?php foreach ($results as $result) : ?>
+                            <tr>
+                                <td class="text-nowrap"><span class="badge bg-<?= $badge[$result['status']] ?> text-bg-<?= $badge[$result['status']] ?> badge-<?= $badge[$result['status']] ?>"><?= e($label[$result['status']]) ?></span></td>
+                                <td>
+                                    <?= e($result['title']) ?>
+                                    <div class="small text-muted"><?= e($result['id']) ?> · <?= e((string) $result['ms']) ?> ms</div>
+                                    <?php if ($result['message'] !== '') : ?>
+                                        <div class="small"><?= e($result['message']) ?></div>
+                                    <?php endif ?>
+                                </td>
+                            </tr>
+                        <?php endforeach ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif ?>
+
+        <?php $group = null ?>
+        <table class="table table-sm">
+            <tbody>
+                <?php foreach ($tests as $test) : ?>
+                    <?php if ($test['group'] !== $group) : ?>
+                        <?php $group = $test['group'] ?>
+                        <tr class="table-active"><th colspan="2"><?= e($group) ?></th></tr>
+                    <?php endif ?>
+                    <tr>
+                        <td>
+                            <?= e($test['title']) ?>
+                            <div class="small text-muted"><?= e($test['id']) ?></div>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" name="run_tests" value="<?= e($test['id']) ?>">
+                                <?= I18N::translate('Run') ?>
+                            </button>
+                        </td>
+                    </tr>
+                <?php endforeach ?>
+            </tbody>
+        </table>
+    <?php endif ?>
+</form>

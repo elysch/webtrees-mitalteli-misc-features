@@ -71,11 +71,11 @@ final class PlaceSearch
      */
     public static function parse(string $field_name): ?array
     {
-        if (preg_match('/^(INDI|FAM|FAMS):([A-Z0-9_]{1,10}):PLAC$/', $field_name, $match) === 1) {
+        if (preg_match('/^(INDI|FAM|FAMS):([A-Z0-9_]{1,10}):PLAC$/D', $field_name, $match) === 1) {
             return ['scope' => $match[1] === 'INDI' ? 'INDI' : 'FAM', 'event' => $match[2]];
         }
 
-        if (preg_match('/^([A-Z0-9_]{1,10}):PLAC$/', $field_name, $match) === 1 && $match[1] !== 'FAMS' && $match[1] !== 'FAMC') {
+        if (preg_match('/^([A-Z0-9_]{1,10}):PLAC$/D', $field_name, $match) === 1 && $match[1] !== 'FAMS' && $match[1] !== 'FAMC') {
             return ['scope' => 'INDI', 'event' => $match[1]];
         }
 
@@ -106,14 +106,57 @@ final class PlaceSearch
     }
 
     /**
-     * Did the user ask for an exact match of this place field?  The checkbox sends modifiers[<field>:EXACT] = 1
-     * (the modifiers are the one array that every webtrees version forwards from the form to the page).
+     * Is the value of a place field the id of a place chosen from the list (the ajax place selector of webtrees
+     * 2.1+)?  The checkbox of the form sends modifiers[<field>:AJAX] = 1 (list) or 0 (any text).  Without it a
+     * number is an id and anything else text.  In webtrees 2.0 the place is always typed: a number (a year,
+     * a house number) is text, not the id of a place.
      *
      * @param array<string,string> $modifiers
      */
-    public static function isExact(string $field_name, array $modifiers): bool
+    public static function usesList(string $field_name, array $modifiers, string $value): bool
     {
-        return ($modifiers[$field_name . ':EXACT'] ?? '') === '1';
+        return !WebtreesCompat::isLegacyAdvancedSearch()
+            && ($modifiers[$field_name . ':AJAX'] ?? '') !== '0'
+            && preg_match('/^[0-9]{1,18}$/D', $value) === 1;
+    }
+
+    /** How the name of the place of an event is compared with the place that was searched. */
+    public const MATCH_MODES = ['EXACT', 'BEGINS', 'ENDS', 'CONTAINS'];
+
+    /**
+     * The comparison chosen for a place field (modifiers[<field>:MATCH]; the modifiers are the one array that
+     * every webtrees version forwards from the form to the page).
+     *
+     *   EXACT     the whole place name is the one searched
+     *   BEGINS    the place name begins with it
+     *   ENDS      the place name ends with it: the place and every place inside it
+     *             ("Panteón, Ciudad de México, México" ends with "Ciudad de México, México")
+     *   CONTAINS  the place name contains it
+     *
+     * Without a choice (a link, a bookmark, the FULL / SUB of an earlier version) the search is CONTAINS.  A place
+     * chosen from the list (webtrees 2.1+) is always EXACT (see search()).
+     *
+     * @param array<string,string> $modifiers
+     */
+    public static function matchMode(string $field_name, array $modifiers, bool $by_id): string
+    {
+        $mode = $modifiers[$field_name . ':MATCH'] ?? '';
+
+        if (in_array($mode, self::MATCH_MODES, true)) {
+            return $mode;
+        }
+
+        return 'CONTAINS';
+    }
+
+    /**
+     * Ignore differences in upper / lower case and accents (modifiers[<field>:IGN]; "0" turns it off).
+     *
+     * @param array<string,string> $modifiers
+     */
+    public static function ignoreCase(string $field_name, array $modifiers): bool
+    {
+        return ($modifiers[$field_name . ':IGN'] ?? '1') !== '0';
     }
 
     /**
@@ -173,18 +216,26 @@ final class PlaceSearch
                 continue;
             }
 
-            $target = self::target($tree, $value);
+            $target = self::target($tree, $value, self::usesList($field_name, $modifiers, $value));
 
             if ($target === null) {
                 // The place does not exist (any more): nothing can match it.
                 return [];
             }
 
+            // A place chosen from the list (the ajax place selector of webtrees 2.1+) is searched as a whole place,
+            // ignoring case and accents.  Typed text (always in webtrees 2.0) uses the options of the form: contains
+            // and ignoring case and accents unless the user chooses otherwise.
+            $by_id  = $target['mode'] === 'id';
+            $ignore = $by_id ? true : self::ignoreCase($field_name, $modifiers);
+
             $criteria[] = [
                 'scope'  => $parsed['scope'],
                 'events' => self::events($field_name, $modifiers[$field_name] ?? ''),
                 'target' => $target,
-                'exact'  => self::isExact($field_name, $modifiers),
+                'match'  => $by_id ? 'EXACT' : self::matchMode($field_name, $modifiers, false),
+                'ignore' => $ignore,
+                'needle' => self::normalise($target['raw'], $ignore),
             ];
         }
 
@@ -219,11 +270,11 @@ final class PlaceSearch
      *   - anything else is text (webtrees 2.0, or a link with text typed by hand): the places whose name
      *     contains it.
      *
-     * @return array{mode:string,name:string,id:int}|null
+     * @return array{mode:string,name:string,id:int,raw:string}|null
      */
-    private static function target(Tree $tree, string $value): ?array
+    private static function target(Tree $tree, string $value, bool $use_list): ?array
     {
-        if (preg_match('/^[0-9]{1,18}$/', $value) === 1) {
+        if ($use_list) {
             try {
                 $name = Place::find((int) $value, $tree)->gedcomName();
             } catch (Throwable $exception) {
@@ -234,70 +285,93 @@ final class PlaceSearch
                 return null;
             }
 
-            return ['mode' => 'id', 'name' => self::normalise($name), 'id' => (int) $value];
+            return ['mode' => 'id', 'name' => self::normalise($name), 'id' => (int) $value, 'raw' => $name];
         }
 
         $name = self::normalise($value);
 
-        return $name === '' ? null : ['mode' => 'text', 'name' => $name, 'id' => 0];
+        return $name === '' ? null : ['mode' => 'text', 'name' => $name, 'id' => 0, 'raw' => $value];
     }
 
     /**
-     * Compare place names the way the database does: ignoring case, accents and spaces around the commas.
+     * Make place names comparable: one space between words, ", " between the levels and, if $ignore is true, the
+     * way the database does it: ignoring upper / lower case and accents.
      */
-    public static function normalise(string $text): string
+    public static function normalise(string $text, bool $ignore = true): string
     {
         $text = (string) preg_replace('/\s*,\s*/u', ', ', trim((string) preg_replace('/\s+/u', ' ', $text)));
+
+        if (!$ignore) {
+            return $text;
+        }
+
         $text = mb_strtolower($text);
 
         if (class_exists(Normalizer::class)) {
             $decomposed = Normalizer::normalize($text, Normalizer::FORM_D);
 
             if (is_string($decomposed)) {
-                $text = (string) preg_replace('/\p{Mn}+/u', '', $decomposed);
+                return (string) preg_replace('/\p{Mn}+/u', '', $decomposed);
             }
         }
 
-        return $text;
+        // No intl extension: the accents of the languages written with the Latin alphabet.
+        return strtr($text, [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ä' => 'a', 'ã' => 'a', 'å' => 'a', 'ā' => 'a', 'ą' => 'a', 'ă' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e', 'ē' => 'e', 'ę' => 'e', 'ě' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i', 'ī' => 'i', 'ı' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'ö' => 'o', 'õ' => 'o', 'ø' => 'o', 'ō' => 'o', 'ő' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u', 'ū' => 'u', 'ů' => 'u', 'ű' => 'u',
+            'ñ' => 'n', 'ń' => 'n', 'ň' => 'n', 'ç' => 'c', 'ć' => 'c', 'č' => 'c', 'ś' => 's', 'š' => 's',
+            'ş' => 's', 'ź' => 'z', 'ż' => 'z', 'ž' => 'z', 'ý' => 'y', 'ÿ' => 'y', 'ł' => 'l', 'đ' => 'd',
+            'ď' => 'd', 'ť' => 't', 'ř' => 'r', 'ß' => 'ss',
+        ]);
     }
 
     /**
-     * Does the (normalised) name of the place of an event match what the field is looking for?
+     * Does the name of the place of an event match what the field is looking for?
      *
-     * @param array{mode:string,name:string,id:int} $target
+     * @param array{target:array{mode:string,name:string,id:int,raw:string},match:string,ignore:bool,needle:string} $criterion
      */
-    public static function placeMatches(string $fact_place_name, array $target, bool $exact = false): bool
+    public static function placeMatches(string $fact_place_name, array $criterion): bool
     {
-        $name = self::normalise($fact_place_name);
+        $name   = self::normalise($fact_place_name, $criterion['ignore']);
+        $needle = $criterion['needle'];
 
-        if ($name === '') {
+        if ($name === '' || $needle === '') {
             return false;
         }
 
-        // "Exact match": the whole place name is the one searched, not a place inside it (id) or a name that
-        // merely contains the text (text).
-        if ($exact) {
-            return $name === $target['name'];
+        switch ($criterion['match']) {
+            case 'EXACT':
+                return $name === $needle;
+
+            case 'BEGINS':
+                return substr($name, 0, strlen($needle)) === $needle;
+
+            case 'ENDS':
+                if ($name === $needle) {
+                    return true;
+                }
+
+                // A place chosen from the list is a whole place: "México" is not the end of "Nuevo México".
+                $suffix = $criterion['target']['mode'] === 'id' ? ', ' . $needle : $needle;
+
+                return strlen($name) > strlen($suffix) && substr($name, -strlen($suffix)) === $suffix;
+
+            default:
+                return strpos($name, $needle) !== false;
         }
-
-        if ($target['mode'] === 'text') {
-            return mb_strpos($name, $target['name']) !== false;
-        }
-
-        // The place itself or any place below it ("Panteón, Ciudad de México, México" is in "Ciudad de México, México").
-        $suffix = ', ' . $target['name'];
-
-        return $name === $target['name'] || (strlen($name) > strlen($suffix) && substr($name, -strlen($suffix)) === $suffix);
     }
 
     /**
-     * @param array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int},exact:bool} $criterion
+     * @param array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int,raw:string},match:string,ignore:bool,needle:string} $criterion
      */
     private static function individualMatches(Individual $individual, array $criterion): bool
     {
         if ($criterion['scope'] === 'INDI') {
             foreach ($individual->facts($criterion['events']) as $fact) {
-                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'], $criterion['exact'])) {
+                if (self::placeMatches($fact->place()->gedcomName(), $criterion)) {
                     return true;
                 }
             }
@@ -307,7 +381,7 @@ final class PlaceSearch
 
         foreach ($individual->spouseFamilies() as $family) {
             foreach ($family->facts($criterion['events']) as $fact) {
-                if (self::placeMatches($fact->place()->gedcomName(), $criterion['target'], $criterion['exact'])) {
+                if (self::placeMatches($fact->place()->gedcomName(), $criterion)) {
                     return true;
                 }
             }
@@ -320,7 +394,7 @@ final class PlaceSearch
      * The individuals that can satisfy the place fields, found with the placelinks table (so no other field is
      * needed).  Visible records only; the events are checked afterwards by individualMatches().
      *
-     * @param array<array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int}}> $criteria
+     * @param array<array{scope:string,events:array<string>,target:array{mode:string,name:string,id:int,raw:string}}> $criteria
      *
      * @return array<Individual>
      */
@@ -329,9 +403,17 @@ final class PlaceSearch
         $xrefs = null;
 
         foreach ($criteria as $criterion) {
-            $place_ids = $criterion['target']['mode'] === 'id'
+            // A place chosen by id and compared as a whole: placelinks has one row for the place and for every
+            // place below it.  Otherwise the places whose name contains the (first level of the) text.
+            // (EXACT and ENDS compare a whole place: the placelinks of that place.  BEGINS and CONTAINS can also match
+            // places that are not inside it.)
+            // When case and accents are ignored the places are compared here, not by the database: whether the database
+            // ignores accents depends on the collation of its tables.
+            $by_id = $criterion['target']['mode'] === 'id' && in_array($criterion['match'], ['EXACT', 'ENDS'], true) && !$criterion['ignore'];
+
+            $place_ids = $by_id
                 ? [$criterion['target']['id']]
-                : self::placeIdsContaining($tree, $criterion['target']['name']);
+                : self::placeIdsContaining($tree, $criterion['target']['raw'], $criterion['ignore']);
 
             $linked = [];
 
@@ -370,34 +452,41 @@ final class PlaceSearch
     }
 
     /**
+     * The places (one row per level, "Ciudad de México") whose name contains the first level of the text.  A
+     * superset of what can match: placeMatches() checks the whole name afterwards.
+     *
+     * The names are compared here instead of with LIKE so that the result does not depend on the collation of the
+     * database (case and accents).
+     *
      * @return array<int>
      */
-    private static function placeIdsContaining(Tree $tree, string $text): array
+    private static function placeIdsContaining(Tree $tree, string $text, bool $ignore): array
     {
-        $db   = WebtreesCompat::db();
-        // The places table has one row per level ("Ciudad de México"), so only the first level of a text such as
-        // "Ciudad de México, México" can be looked for there; placeMatches() checks the rest.
-        $first = trim(explode(',', $text)[0]);
-        $like  = '%' . addcslashes($first, '\\%_') . '%';
-        $ids  = [];
+        $db     = WebtreesCompat::db();
+        $first  = self::normalise(explode(',', $text)[0], $ignore);
+        $ids    = [];
+
+        if ($first === '') {
+            return [];
+        }
 
         if (WebtreesCompat::isV23()) {
             $rows = $db::query()
-                ->select('p_id')
+                ->select('p_id', 'p_place')
                 ->from('places')
                 ->whereEqual('p_file', $tree->id())
-                ->whereILike('p_place', $like)
                 ->get();
         } else {
             $rows = $db::table('places')
                 ->where('p_file', '=', $tree->id())
-                ->where('p_place', 'LIKE', $like)
-                ->select(['p_id'])
+                ->select(['p_id', 'p_place'])
                 ->get();
         }
 
         foreach ($rows as $row) {
-            $ids[] = (int) $row->p_id;
+            if (strpos(self::normalise((string) $row->p_place, $ignore), $first) !== false) {
+                $ids[] = (int) $row->p_id;
+            }
         }
 
         return $ids;

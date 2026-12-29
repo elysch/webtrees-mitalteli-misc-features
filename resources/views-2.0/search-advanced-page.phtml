@@ -39,7 +39,7 @@ $death_place_options = $death_place_options ?? [];
 
         <?php foreach ($fields as $field_name => $field_value) : ?>
             <?php if (!str_starts_with($field_name, 'FAMC:')) : ?>
-                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name] ?? GedcomTag::getLabel($field_name), 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'exact' => ($modifiers[$field_name . ':EXACT'] ?? '') === '1', 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
+                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name] ?? GedcomTag::getLabel($field_name), 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'match' => $modifiers[$field_name . ':MATCH'] ?? '', 'ignore' => ($modifiers[$field_name . ':IGN'] ?? '1') !== '0', 'place_ajax' => $modifiers[$field_name . ':AJAX'] ?? '', 'place_free_text' => $place_free_text ?? true, 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
             <?php endif ?>
         <?php endforeach ?>
 
@@ -68,7 +68,7 @@ $death_place_options = $death_place_options ?? [];
 
         <?php foreach ($fields as $field_name => $field_value) : ?>
             <?php if (str_starts_with($field_name, 'FAMC:HUSB:')) : ?>
-                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name], 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'exact' => ($modifiers[$field_name . ':EXACT'] ?? '') === '1', 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
+                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name], 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'match' => $modifiers[$field_name . ':MATCH'] ?? '', 'ignore' => ($modifiers[$field_name . ':IGN'] ?? '1') !== '0', 'place_ajax' => $modifiers[$field_name . ':AJAX'] ?? '', 'place_free_text' => $place_free_text ?? true, 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
             <?php endif ?>
         <?php endforeach ?>
 
@@ -80,7 +80,7 @@ $death_place_options = $death_place_options ?? [];
 
         <?php foreach ($fields as $field_name => $field_value) : ?>
             <?php if (str_starts_with($field_name, 'FAMC:WIFE:')) : ?>
-                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name], 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'exact' => ($modifiers[$field_name . ':EXACT'] ?? '') === '1', 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
+                <?= view('search-advanced-field', ['field_label' => $field_labels[$field_name], 'field_name' => $field_name, 'field_value' => $field_value, 'modifier' => $modifiers[$field_name] ?? '', 'match' => $modifiers[$field_name . ':MATCH'] ?? '', 'ignore' => ($modifiers[$field_name . ':IGN'] ?? '1') !== '0', 'place_ajax' => $modifiers[$field_name . ':AJAX'] ?? '', 'place_free_text' => $place_free_text ?? true, 'date_options' => $date_options, 'name_options' => $name_options, 'birth_place_options' => $birth_place_options, 'death_place_options' => $death_place_options]) ?>
             <?php endif ?>
         <?php endforeach ?>
 

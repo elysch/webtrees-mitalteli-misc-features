@@ -14,10 +14,16 @@ use MitalteliMiscFeatures\Elements\MarriageType;
 use MitalteliMiscFeatures\Services\UidSearchService;
 use MitalteliMiscFeatures\WebtreesCompat;
 use MitalteliMiscFeatures\Factories\MarkdownFactory;
+use MitalteliMiscFeatures\Factories\MarkdownFactoryLegacy;
+use MitalteliMiscFeatures\Services\MarriageTypes;
+use MitalteliMiscFeatures\Tests\Runner;
+use MitalteliMiscFeatures\Tests\TestCatalog;
 use MitalteliMiscFeatures\Http\RequestHandlers\SearchAdvancedPage;
 use Fisharebest\Webtrees\Contracts\MarkdownFactoryInterface;
 use Fisharebest\Webtrees\I18N;
 use Fisharebest\Webtrees\Module\AbstractModule;
+use Fisharebest\Webtrees\Module\ModuleConfigInterface;
+use Fisharebest\Webtrees\Module\ModuleConfigTrait;
 use Fisharebest\Webtrees\Module\ModuleCustomInterface;
 use Fisharebest\Webtrees\Module\ModuleCustomTrait;
 use Fisharebest\Webtrees\Module\ModuleGlobalInterface;
@@ -26,19 +32,23 @@ use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\View;
 use Fisharebest\Webtrees\Webtrees;
 use Fisharebest\Webtrees\FlashMessages;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * Misc Features Module for webtrees 2.0 / 2.1 / 2.2 / 2.3
  */
 class MitalteliMiscFeaturesModule extends AbstractModule implements
+    ModuleConfigInterface,
     ModuleCustomInterface,
     ModuleGlobalInterface
 {
+    use ModuleConfigTrait;
     use ModuleCustomTrait;
     use ModuleGlobalTrait;
 
     public const CUSTOM_AUTHOR = 'elysch';
-    public const CUSTOM_VERSION = '1.2.1';
+    public const CUSTOM_VERSION = '1.3.0';
     public const GITHUB_REPO = 'webtrees-mitalteli-misc-features';
     public const AUTHOR_WEBSITE = 'https://github.com/elysch/webtrees-mitalteli-misc-features/';
     public const CUSTOM_SUPPORT_URL = self::AUTHOR_WEBSITE . 'issues';
@@ -132,6 +142,129 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
     }
 
     // -------------------------------------------------------------------------
+    // Settings (ModuleConfigInterface): control panel > modules > this module > configuration
+    // -------------------------------------------------------------------------
+
+    /** Setting names and what they do when they are on (all are on until the administrator turns them off). */
+    public const SETTING_LINE_BREAKS      = 'line_breaks';       // line breaks of the notes are kept (webtrees 2.0)
+    public const SETTING_ADVANCED_SEARCH  = 'advanced_search';   // the advanced search page of the module
+    public const SETTING_FREE_TEXT_PLACES = 'free_text_places';  // any text in the place fields (webtrees 2.1+)
+    public const SETTING_UID_LINKS        = 'uid_links';         // #UUID# references in notes are links (in 2.0: and the module's Markdown)
+    public const SETTING_MARRIAGE_TYPES   = 'marriage_types';    // more types of union, one per line (text)
+
+    /**
+     * Which settings do something in this version of webtrees.  The others are shown disabled in the settings page
+     * and keep the value they have.
+     *
+     *   line_breaks       webtrees 2.0 only (2.1+ always keeps the line breaks of the notes)
+     *   free_text_places  webtrees 2.1+ only (2.0 has no list of places: the place is always typed)
+     *
+     * @return array<string,bool>
+     */
+    public static function availableSettings(): array
+    {
+        $legacy = WebtreesCompat::isLegacyAdvancedSearch();
+
+        return [
+            self::SETTING_LINE_BREAKS      => $legacy,
+            self::SETTING_ADVANCED_SEARCH  => true,
+            self::SETTING_FREE_TEXT_PLACES => !$legacy,
+            self::SETTING_UID_LINKS        => true,
+            self::SETTING_MARRIAGE_TYPES   => true,
+        ];
+    }
+
+    private function setting(string $name): bool
+    {
+        return $this->getPreference($name, '1') !== '0';
+    }
+
+    public function getAdminAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->settingsPage();
+    }
+
+    /**
+     * Saves the settings, or shows / runs the unit tests (their buttons are in forms of their own).
+     */
+    public function postAdminAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $params = (array) $request->getParsedBody();
+
+        // The unit tests: "show the list" or "run one / all" (they only read, they change nothing).
+        if (isset($params['show_tests']) || isset($params['run_tests'])) {
+            $results = null;
+
+            if (isset($params['run_tests'])) {
+                $results = Runner::run((string) $params['run_tests']);
+            }
+
+            return $this->settingsPage(true, $results);
+        }
+
+        $available = self::availableSettings();
+
+        // A checkbox that is not checked is not sent, and neither is a disabled one: a setting that does nothing in this
+        // version of webtrees keeps its value (it may matter if webtrees is upgraded).
+        foreach ([self::SETTING_LINE_BREAKS, self::SETTING_ADVANCED_SEARCH, self::SETTING_FREE_TEXT_PLACES, self::SETTING_UID_LINKS] as $name) {
+            if ($available[$name]) {
+                $this->setPreference($name, ($params[$name] ?? '') === '1' ? '1' : '0');
+            }
+        }
+
+        if ($available[self::SETTING_MARRIAGE_TYPES]) {
+            $this->setPreference(self::SETTING_MARRIAGE_TYPES, MarriageTypes::normaliseSetting((string) ($params[self::SETTING_MARRIAGE_TYPES] ?? '')));
+        }
+
+        FlashMessages::addMessage(
+            I18N::translate('The preferences for the module “%s” have been updated.', $this->title()),
+            'success'
+        );
+
+        return redirect($this->getConfigLink());
+    }
+
+    /**
+     * @param array<int,array<string,mixed>>|null $results
+     */
+    private function settingsPage(bool $show_tests = false, ?array $results = null): ResponseInterface
+    {
+        $this->layout = 'layouts/administration';
+
+        // Breadcrumbs: webtrees 2.3 moved the control panel and has no "modules" page any more.
+        $control_panel = class_exists('Fisharebest\\Webtrees\\Http\\Controllers\\ControlPanel')
+            ? 'Fisharebest\\Webtrees\\Http\\Controllers\\ControlPanel'
+            : 'Fisharebest\\Webtrees\\Http\\RequestHandlers\\ControlPanel';
+        $modules_page  = 'Fisharebest\\Webtrees\\Http\\RequestHandlers\\ModulesAllPage';
+
+        $breadcrumbs = [route($control_panel) => I18N::translate('Control panel')];
+
+        if (class_exists($modules_page)) {
+            $breadcrumbs[route($modules_page)] = I18N::translate('Modules');
+        }
+
+        $breadcrumbs[] = $this->title();
+
+        return $this->viewResponse($this->name() . '::settings', [
+            'title'          => $this->title(),
+            'breadcrumbs'    => $breadcrumbs,
+            'cancel_url'     => class_exists($modules_page) ? route($modules_page) : route($control_panel),
+            'legacy'         => WebtreesCompat::isLegacyAdvancedSearch(),
+            'available'      => self::availableSettings(),
+            'settings'       => [
+                self::SETTING_LINE_BREAKS      => $this->setting(self::SETTING_LINE_BREAKS),
+                self::SETTING_ADVANCED_SEARCH  => $this->setting(self::SETTING_ADVANCED_SEARCH),
+                self::SETTING_FREE_TEXT_PLACES => $this->setting(self::SETTING_FREE_TEXT_PLACES),
+                self::SETTING_UID_LINKS        => $this->setting(self::SETTING_UID_LINKS),
+            ],
+            'marriage_types' => $this->getPreference(self::SETTING_MARRIAGE_TYPES, ''),
+            'show_tests'     => $show_tests,
+            'tests'          => $show_tests ? TestCatalog::all() : [],
+            'results'        => $results,
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
     // ModuleCustomInterface
     // -------------------------------------------------------------------------
 
@@ -143,14 +276,14 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
 
     public function description(): string
     {
-        return I18N::translate(
-            'Adds UID/UUID markdown links, extended birth/death place search, </br>' .
-            'COHABITATION marriage type, and more.</br></br>' .
-            '<div class="markdown-alert" dir="auto">🛑<g-emoji class="g-emoji" alias="warning">⚠️</g-emoji> Critical Performance Warning (Scalability Limits)</div>' .
-            '<div class="markdown-alert markdown-alert-caution" dir="auto"><p class="markdown-alert-title" dir="auto"><svg data-component="Octicon" class="octicon octicon-stop mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Caution</p><p dir="auto"><strong>Severe Slowdowns on Large Trees (UID / _UID Searches)</strong>
-<code>webtrees</code> lacks database indexes on <code>UID</code> and <code>_UID</code> fields. Because of how the current database architecture is structured, there is no way to add manual indexes to mitigate the underlying performance bottleneck.</p>
-</div>'
-        );
+        return '<p>' . I18N::translate(
+            'Adds UID/UUID markdown links, extended birth/death place search, COHABITATION marriage type, and more.'
+        ) . '</p>' .
+        '<div class="alert alert-warning mb-0" role="alert">' .
+            I18N::translate('<strong>🛑⚠️ ' . 'Critical Performance Warning (Scalability Limits)' . '</strong><br>') .
+            I18N::translate('<strong>' . 'Severe Slowdowns on Large Trees (UID / _UID Searches)' . '</strong><br>') .
+            I18N::translate('Webtrees lacks database indexes on UID and _UID fields. Because of how the current database architecture is structured, there is no way to add manual indexes to mitigate the underlying performance bottleneck. You can disable this feature in the module settings.') .
+        '</div>';
     }
 
     public function customModuleAuthorName(): string
@@ -194,21 +327,33 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
     {
         // 1. Replace the MarkdownFactory so #UUID references become hyperlinks.
         //    (Registry and its factories exist since webtrees 2.0.16 or so: on an older 2.0.x there is nothing to replace.)
-        //    webtrees 2.0 uses CommonMark 1.x and a factory that returns the converter (the module's factory is
-        //    written for CommonMark 2.x and returns the HTML), so there the #UUID links are not available.
-        if (method_exists(Registry::class, 'markdownFactory') && !WebtreesCompat::isLegacyAdvancedSearch()) {
-            $markdownFactory = new MarkdownFactory();
+        //    webtrees 2.0 uses CommonMark 1.x and a factory that returns the converter instead of the HTML: it has
+        //    its own factory (MarkdownFactoryLegacy) and CommonMark classes (CommonMark/*Legacy).
+        if (method_exists(Registry::class, 'markdownFactory') && $this->setting(self::SETTING_UID_LINKS)) {
+            // (webtrees 2.1+ keeps the line breaks in the core factory too: the setting only matters in 2.0.)
+            $markdownFactory = WebtreesCompat::isLegacyAdvancedSearch()
+                ? new MarkdownFactoryLegacy($this->setting(self::SETTING_LINE_BREAKS))
+                : new MarkdownFactory();
             WebtreesCompat::bindInstance(MarkdownFactoryInterface::class, $markdownFactory);
             Registry::markdownFactory($markdownFactory);
         }
 
         // 2. Add COHABITATION to MARR:TYPE and canonicalise RELI -> RELIGIOUS.
-        if (method_exists(Registry::class, 'elementFactory') && method_exists(Registry::elementFactory(), 'registerTags')) {
-            $label = I18N::translate('Marriage type');
-            Registry::elementFactory()->registerTags([
-                'FAM:MARR:TYPE'  => new MarriageType($label),
-                'INDI:MARR:TYPE' => new MarriageType($label),
-            ]);
+        if (method_exists(Registry::class, 'elementFactory')) {
+            $factory = Registry::elementFactory();
+            $label          = I18N::translate('Marriage type');
+            $marriage_types = MarriageTypes::parse($this->getPreference(self::SETTING_MARRIAGE_TYPES, ''));
+            $elements       = [
+                'FAM:MARR:TYPE'  => new MarriageType($label, $marriage_types),
+                'INDI:MARR:TYPE' => new MarriageType($label, $marriage_types),
+            ];
+
+            // registerTags() in webtrees 2.1+, register() in 2.0.
+            if (method_exists($factory, 'registerTags')) {
+                $factory->registerTags($elements);
+            } elseif (method_exists($factory, 'register')) {
+                $factory->register($elements);
+            }
         }
 
         // 3. Register our view namespace.
@@ -226,25 +371,29 @@ class MitalteliMiscFeaturesModule extends AbstractModule implements
 
         View::registerNamespace($this->name(), $this->resourcesFolder() . $views);
 
-        // 4. Override core view templates.
-        //    First argument MUST start with '::' (webtrees default namespace).
-        View::registerCustomView('::search-advanced-field',   $this->name() . '::search-advanced-field');
-        View::registerCustomView('::search-advanced-page',    $this->name() . '::search-advanced-page');
-        View::registerCustomView('::search-results',          $this->name() . '::search-results');
-        View::registerCustomView('::lists/individuals-table', $this->name() . '::lists/individuals-table');
-
-        // 5. Rebind the core SearchAdvancedPage handler to our extended version.
-        //    webtrees resolves route handlers via app(ClassName::class), so
-        //    binding the core class to a factory that returns our subclass is
-        //    sufficient — no middleware interface required.
         $treeService = WebtreesCompat::treeService();
-        $coreSearchAdvanced = WebtreesCompat::coreSearchAdvancedClass();
 
-        if ($coreSearchAdvanced !== null) {
-            WebtreesCompat::bindInstance(
-                $coreSearchAdvanced,
-                new SearchAdvancedPage(new UidSearchService($treeService))
-            );
+        if ($this->setting(self::SETTING_ADVANCED_SEARCH)) {
+            // 4. and 5. The advanced search of the module (setting "advanced_search"): without it webtrees uses its own.
+            //    4. Override core view templates.
+            //    First argument MUST start with '::' (webtrees default namespace).
+            View::registerCustomView('::search-advanced-field',   $this->name() . '::search-advanced-field');
+            View::registerCustomView('::search-advanced-page',    $this->name() . '::search-advanced-page');
+            View::registerCustomView('::search-results',          $this->name() . '::search-results');
+            View::registerCustomView('::lists/individuals-table', $this->name() . '::lists/individuals-table');
+
+            // 5. Rebind the core SearchAdvancedPage handler to our extended version.
+            //    webtrees resolves route handlers via app(ClassName::class), so
+            //    binding the core class to a factory that returns our subclass is
+            //    sufficient — no middleware interface required.
+            $coreSearchAdvanced = WebtreesCompat::coreSearchAdvancedClass();
+
+            if ($coreSearchAdvanced !== null) {
+                WebtreesCompat::bindInstance(
+                    $coreSearchAdvanced,
+                    new SearchAdvancedPage(new UidSearchService($treeService), $this->setting(self::SETTING_FREE_TEXT_PLACES))
+                );
+            }
         }
 
         // 6. Register UidSearchService as the global SearchService so that

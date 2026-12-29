@@ -126,9 +126,21 @@ class SearchAdvancedPage implements RequestHandlerInterface
     /** @var array<int,string> webtrees 2.0 only: the other fields of the tree being searched */
     private $legacy_other_fields = [];
 
-    public function __construct(SearchService $search_service)
+    /** @var bool Module setting "free_text_places": may a place be any text, instead of only a place of the list? */
+    private $free_text_places;
+
+    public function __construct(SearchService $search_service, bool $free_text_places = true)
     {
-        $this->search_service = $search_service;
+        $this->search_service   = $search_service;
+        $this->free_text_places = $free_text_places;
+    }
+
+    /**
+     * Is any text allowed in the place fields?  Always in webtrees 2.0 (there is no list of places there).
+     */
+    private function freeTextPlaces(): bool
+    {
+        return $this->free_text_places || WebtreesCompat::isLegacyAdvancedSearch();
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
@@ -181,6 +193,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
             // Extended variables (not present in the core handler):
             'birth_place_options' => $this->birthPlaceOptions(),
             'death_place_options' => $this->deathPlaceOptions(),
+            'place_free_text'     => $this->freeTextPlaces(),
         ]);
     }
 
@@ -220,6 +233,18 @@ class SearchAdvancedPage implements RequestHandlerInterface
     private function searchIndividuals(Tree $tree, array $search_fields, array $modifiers): array
     {
         [$core_fields, $place_fields] = PlaceSearch::split($search_fields);
+
+        if (!$this->freeTextPlaces()) {
+            // Only the places of the list: a place field that is not the id of a place (a link written by hand) is ignored,
+            // and the choice of the form is not looked at.
+            foreach ($place_fields as $name => $value) {
+                $modifiers[$name . ':AJAX'] = '1';
+
+                if (preg_match('/^[0-9]{1,18}$/D', trim($value)) !== 1) {
+                    unset($place_fields[$name]);
+                }
+            }
+        }
 
         $individuals = null;
 
@@ -274,7 +299,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
 
         foreach (['INDI_FACTS_ADD', 'INDI_FACTS_UNIQUE'] as $preference) {
             foreach (explode(',', $tree->getPreference($preference)) as $tag) {
-                if (preg_match('/^[A-Z0-9_]{1,10}$/', $tag) === 1) {
+                if (preg_match('/^[A-Z0-9_]{1,10}$/D', $tag) === 1) {
                     $fields[] = $tag;
                 }
             }
@@ -334,7 +359,7 @@ class SearchAdvancedPage implements RequestHandlerInterface
             // webtrees 2.0 lets the tree add facts to the "other fields", so there the names are checked by their
             // shape (tags, as in GEDCOM) instead of by a list.  The same threats apply (see above).
             $known = array_key_exists((string) $name, $allowed)
-                || ($legacy && preg_match('/^[A-Z0-9_]{1,10}(:[A-Z0-9_]{1,10}){0,3}$/', (string) $name) === 1);
+                || ($legacy && preg_match('/^[A-Z0-9_]{1,10}(:[A-Z0-9_]{1,10}){0,3}$/D', (string) $name) === 1);
 
             if (!is_string($value) || !$known) {
                 continue;
@@ -363,18 +388,28 @@ class SearchAdvancedPage implements RequestHandlerInterface
         $clean = [];
 
         foreach ($modifiers as $name => $value) {
-            if (array_key_exists((string) $name, $fields) && is_string($value) && preg_match('/^[A-Z0-9_]{1,10}$/', $value) === 1) {
+            // Place fields: modifiers[<field>:MATCH] = EXACT|BEGINS|ENDS|CONTAINS, modifiers[<field>:IGN] = 0|1, modifiers[<field>:AJAX] = 0|1
+            if (is_string($name) && is_string($value) && preg_match('/^(.+):(MATCH|IGN|AJAX)$/D', $name, $match) === 1
+                && PlaceSearch::isPlaceField($match[1]) && array_key_exists($match[1], $fields)) {
+                if ($match[2] === 'MATCH' ? in_array($value, PlaceSearch::MATCH_MODES, true) : ($value === '0' || $value === '1')) {
+                    $clean[$name] = $value;
+                }
+
+                continue;
+            }
+
+            if (array_key_exists((string) $name, $fields) && is_string($value) && preg_match('/^[A-Z0-9_]{1,10}$/D', $value) === 1) {
                 $clean[(string) $name] = $value;
             }
         }
 
         foreach (array_keys($fields) as $name) {
-            if (preg_match('/(GIVN|SURN)$/', $name) === 1 && !array_key_exists($name, $clean)) {
+            if (preg_match('/(GIVN|SURN)$/D', $name) === 1 && !array_key_exists($name, $clean)) {
                 $clean[$name] = 'EXACT';
             }
 
             // webtrees 2.0 reads $modifiers[$field] of the date fields without checking that it exists.
-            if (preg_match('/:DATE$/', $name) === 1 && !array_key_exists($name, $clean)) {
+            if (preg_match('/:DATE$/D', $name) === 1 && !array_key_exists($name, $clean)) {
                 $clean[$name] = '0';
             }
         }

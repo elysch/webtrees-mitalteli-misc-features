@@ -93,6 +93,38 @@ The **Advanced Search** page gains:
 The individuals results table reflects the selected mode and shows places from
 all matching events.
 
+#### How place fields are compared
+
+In webtrees 2.1 and later every place field has a **Use the list of places** checkbox (checked by default).
+
+- Checked: the place is chosen from the list (ajax) and the events whose place is exactly that place are found, ignoring differences in upper / lower case and accents.
+- Unchecked: any text can be typed, and the options of webtrees 2.0 appear: a drop-down (Exact, Begins with, Ends with, Contains; *Contains* by default) and an **Ignore case and accents** checkbox (checked by default).
+
+In webtrees 2.0 the place is always typed, so only the second case exists.
+
+| Option | Finds |
+|---|---|
+| Exact | events whose place is exactly the one searched |
+| Begins with | place names that begin with it |
+| Ends with | the place and every place inside it (searching *Ciudad de México, México* finds *Panteón, Ciudad de México, México*) |
+| Contains | place names that contain it |
+
+**Ignore case and accents** (checked by default) makes *Ciudad de Mexico* equal to *ciudad de méxico*. Without a choice, a place chosen from the list behaves as *Ends with* and typed text (webtrees 2.0) as *Contains*.
+
+### Settings and unit tests
+
+Control panel → Modules → this module → configuration:
+
+| Option | Effect |
+|---|---|
+| Keep the line breaks of the notes | webtrees 2.0 only: a line break in a note is a line break in the page |
+| Links to the records for the #UUID# references of the notes | `#uuid#` / `#uuid:text#` become links. In webtrees 2.0 it also switches to the Markdown of this module |
+| Advanced search with all the options of this module | the advanced search page of the module (otherwise the one of webtrees) |
+| Search any text in the place fields | besides the list of places, any text can be typed (webtrees 2.1+) |
+| More types of union | extra values for the type of a marriage, one per line: `Name` or `VALUE = Name` |
+
+**Show the unit tests** lists the tests (place search, advanced search form, notes, marriage types, compatibility); each one can be run alone or all together. They only read, they change no data.
+
 ---
 
 ### 4. COHABITATION marriage type
@@ -142,7 +174,7 @@ Every place field of the advanced search has an **Exact match only** checkbox. U
 
 | webtrees | PHP | Status |
 |----------|-----|--------|
-| 2.0.x | 7.4+ | ✅ Tested (2.0.19, 2.0.26; no #UUID links in notes) |
+| 2.0.x | 7.4+ | ✅ Tested (2.0.19, 2.0.26) |
 | 2.1.x | 7.4+ | ✅ Tested |
 | 2.2.x | 8.3+ | ✅ Tested |
 | 2.3.x (development) | 8.3+ | ⚠️ Version 2.3.x not released yet |
